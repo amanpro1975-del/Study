@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#14213d">
+<title>Board Buddy</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{color-scheme:dark;--bg:#14213d;--card:#1d2d50;--line:#3a4d78;--ink:#eef2fb;--mute:#a9b7d6;--hi:#ffd166}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:auto;padding:16px 16px 90px}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.05rem;margin:24px 0 8px;color:var(--hi)}
+button,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+button{cursor:pointer}.main,[aria-pressed=true]{background:var(--hi);color:#14213d;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row input{flex:1;min-width:0}
+#time{font-size:4rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+ul{list-style:none;padding:0;margin:8px 0}li{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+li span{flex:1}li.done span{text-decoration:line-through;color:var(--mute)}
+#chat p{background:var(--card);border-radius:10px;padding:8px 12px;white-space:pre-wrap;margin:8px 0}
+#chat p.me{margin-left:40px;background:var(--line)}
+small{color:var(--mute)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--bg);border-top:1px solid var(--line);padding:8px;gap:8px}
+nav button{flex:1}
+button,input,select{min-height:48px}input[type=checkbox]{min-width:24px;min-height:24px}
+body{padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+nav{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+</style>
+</head>
+<body>
+<h1>Board Buddy</h1>
+<small id="streak"></small>
+<button id="install" hidden>Phone par install karo</button>
+
+<main id="home">
+  <h2>Focus timer</h2>
+  <div id="time">25:00</div>
+  <div class="row"><button class="main" id="go">Start</button><button id="reset">Reset</button><small id="mode">Padhai: 25 min</small></div>
+</main>
+
+<main id="work">
+  <div class="row" id="tabs"></div>
+  <h2 id="th">Today's targets</h2>
+  <ul id="targets"></ul>
+  <div class="row"><input id="tin" placeholder="New target" aria-label="New target"><button data-add="targets">Add target</button></div>
+  <h2>Pending doubts</h2>
+  <ul id="doubts"></ul>
+  <div class="row"><input id="din" placeholder="New doubt" aria-label="New doubt"><button data-add="doubts">Add doubt</button></div>
+</main>
+
+<main id="talk" hidden>
+  <h2>Voice chat</h2>
+  <div id="chat"></div>
+  <div class="row"><button class="main" id="mic">🎤 Bolo</button>
+    <select id="lang" aria-label="Mic language"><option value="en-IN">Hinglish / English</option><option value="hi-IN">हिंदी</option></select>
+    <button id="hush">Stop voice</button></div>
+  <div class="row" style="margin-top:8px"><input id="msg" placeholder="Ya yahan type karo" aria-label="Message"><button id="send">Send</button></div>
+  <h2>AI settings</h2>
+  <small>Targets aur timer bina AI ke chalte hain. Sawaal-jawab ke liye koi OpenAI-compatible API chahiye. Parent ke saath setup karo aur provider ke age terms padho. Key isi device par save hoti hai.</small>
+  <div class="row"><input id="url" placeholder="Base URL (…/v1)" aria-label="Base URL"></div>
+  <div class="row"><input id="model" placeholder="Model name" aria-label="Model name"></div>
+  <div class="row"><input id="key" type="password" placeholder="API key" aria-label="API key"></div>
+</main>
+
+<nav><button data-go="home" aria-pressed="true">Dashboard</button><button data-go="talk" aria-pressed="false">Voice chat</button></nav>
+
+<script>
+const $=id=>document.getElementById(id);
+const SUBJECTS=['All','Maths','Science','SST','English','Hindi/Sanskrit'];
+const day=(d=new Date())=>d.toLocaleDateString('en-CA');
+let S={targets:[],doubts:[],days:[],url:'',model:'',key:''},tab='All';
+try{Object.assign(S,JSON.parse(localStorage.getItem('bb'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('bb',JSON.stringify(S))}catch(e){}};
+
+function render(){
+  $('tabs').replaceChildren(...SUBJECTS.map(s=>{const b=document.createElement('button');b.textContent=s;b.setAttribute('aria-pressed',s===tab);b.onclick=()=>{tab=s;render()};return b}));
+  for(const k of ['targets','doubts']){
+    const list=S[k].filter(x=>(k==='doubts'||x.date===day()||!x.done)&&(tab==='All'||x.sub===tab));
+    $(k).replaceChildren(...list.map(x=>{
+      const li=document.createElement('li'),c=document.createElement('input'),t=document.createElement('span'),d=document.createElement('button');
+      c.type='checkbox';c.checked=x.done;li.className=x.done?'done':'';
+      t.textContent=(tab==='All'&&x.sub!=='All'?x.sub+': ':'')+x.text;
+      c.onchange=()=>{x.done=c.checked;if(k==='targets'){x.date=day();S.days=S.days.filter(v=>v!==day());if(S.targets.some(y=>y.done&&y.date===day()))S.days.push(day())}save();render()};
+      d.textContent='✕';d.ariaLabel='Delete';d.onclick=()=>{S[k]=S[k].filter(y=>y!==x);save();render()};
+      li.append(c,t,d);return li}));
+    if(!list.length)$(k).textContent=k==='targets'?'Abhi koi target nahi. Ek add karo ya chat mein "start my day" bolo.':'Koi doubt pending nahi.';
+  }
+  let n=0,d=new Date();
+  if(!S.days.includes(day(d)))d.setDate(d.getDate()-1);
+  while(S.days.includes(day(d))){n++;d.setDate(d.getDate()-1)}
+  $('streak').textContent=`Streak: ${n} din 🔥`;
+}
+function add(k,text,sub=tab){if(text.trim()){S[k].push({text:text.trim(),sub,done:false,date:day()});save();render()}}
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const i=$(b.dataset.add==='targets'?'tin':'din');add(b.dataset.add,i.value);i.value=''});
+
+// Pomodoro: end time se count karta hai, isliye background mein bhi sahi rehta hai
+let left=1500,end=0,brk=false,tick;
+const show=()=>$('time').textContent=`${String(left/60|0).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`;
+function stop(){clearInterval(tick);end=0;$('go').textContent='Start'}
+function start(){if(end)return;end=Date.now()+left*1000;$('go').textContent='Pause';tick=setInterval(()=>{left=Math.max(0,Math.round((end-Date.now())/1000));show();if(!left){stop();brk=!brk;left=brk?300:1500;$('mode').textContent=brk?'Break: 5 min':'Padhai: 25 min';show();say(brk?'Shabash! Ab 5 minute ka break lo.':'Break khatam, chalo padhte hain.')}},500)}
+$('go').onclick=()=>end?stop():start();
+$('reset').onclick=()=>{stop();brk=false;left=1500;$('mode').textContent='Padhai: 25 min';show()};
+
+// Voice
+function say(text){
+  bubble(text);
+  if(!('speechSynthesis'in window))return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text.replace(/[*#_`]/g,''));
+  u.lang=/[\u0900-\u097F]/.test(text)?'hi-IN':'en-IN';
+  const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===u.lang);if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+function bubble(text,me){const p=document.createElement('p');p.textContent=text;if(me)p.className='me';$('chat').append(p);p.scrollIntoView({block:'nearest'})}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(!SR)return bubble('Is browser mein mic support nahi hai. Chrome try karo ya type karo.');
+  speechSynthesis?.cancel();
+  const r=new SR();r.lang=$('lang').value;
+  r.onresult=e=>ask(e.results[0][0].transcript);
+  r.onerror=e=>bubble('Mic error: '+e.error+'. Permission aur internet check karo.');
+  r.onend=()=>$('mic').textContent='🎤 Bolo';
+  $('mic').textContent='Sun raha hoon…';r.start();
+};
+$('hush').onclick=()=>window.speechSynthesis?.cancel();
+
+// Brain
+const SYSTEM=`You are a friendly study mentor for CBSE board exam preparation (2027). Reply in short, natural Hinglish suited to voice; keep key terms and formulas in English. Follow NCERT; if unsure whether something is in the current syllabus, say so. For Maths/Science numericals give a hint first and ask for the next step. After explaining, ask one quick check question. No lectures.`;
+let history=[],plan=0;
+async function ask(text){
+  if(!text.trim())return;
+  bubble(text,true);
+  if(/start my day|good morning/i.test(text)){
+    if(S.targets.some(x=>x.date===day()&&x.plan))return say('Aaj ka plan Dashboard par hai. Pehla target uthao aur timer start karo.');
+    const i=Math.floor(Date.now()/864e5),h=['Maths','Science'][i%2],l=['SST','English','Hindi/Sanskrit'][i%3];
+    [[h,'90 min: ek chapter, NCERT questions'],[l,'60 min: padho aur short notes'],['All','30 min: revision + PYQs']].forEach(([sub,t])=>{add('targets',t,sub);S.targets.at(-1).plan=true});save();
+    return say(`Good morning! Aaj ${h} 90 minute, ${l} 60 minute, aur 30 minute revision. Pehle ${h} se shuru karo.`);
+  }
+  if(/timer (start|shuru)|start (the )?timer/i.test(text)){start();return say('Timer chal pada. Phone side mein rakho.')}
+  if(!S.url||!S.key||!S.model)return say('Is sawaal ke liye neeche AI settings bharni hongi.');
+  history.push({role:'user',content:text});history=history.slice(-11);
+  try{
+    const r=await fetch(S.url.replace(/\/$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.key},body:JSON.stringify({model:S.model,messages:[{role:'system',content:SYSTEM},...history]})});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const a=(await r.json()).choices[0].message.content;
+    history.push({role:'assistant',content:a});say(a);
+  }catch(e){history.pop();bubble('AI se connect nahi hua ('+e.message+'). URL, model aur key check karo.')}
+}
+$('send').onclick=()=>{ask($('msg').value);$('msg').value=''};
+$('msg').onkeydown=e=>{if(e.key==='Enter')$('send').click()};
+for(const k of ['url','model','key']){$(k).value=S[k];$(k).onchange=()=>{S[k]=$(k).value.trim();save()}}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{
+  const g=b.dataset.go;$('home').hidden=$('work').hidden=g!=='home';$('talk').hidden=g!=='talk';
+  document.querySelectorAll('[data-go]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+});
+let ask_install;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask_install=e;$('install').hidden=false});
+$('install').onclick=()=>{ask_install.prompt();$('install').hidden=true};
+// timer chalte waqt screen on rakho
+let lock;
+const awake=async()=>{try{if(end&&!document.hidden)lock=await navigator.wakeLock?.request('screen')}catch(e){}};
+$('go').addEventListener('click',()=>end?awake():lock?.release());
+$('reset').addEventListener('click',()=>lock?.release());
+document.addEventListener('visibilitychange',awake);
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
